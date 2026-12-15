@@ -1,76 +1,83 @@
 # After The Call
 
-Локальное приложение для macOS: запись звонков, расшифровка, краткие итоги, задачи и поиск по разговорам. Интерфейс на русском языке.
+A local-first macOS app for recording calls, transcribing audio, generating summaries, extracting action items, and searching past conversations. The native interface is in Russian.
 
-![Окно приложения](docs/app-window.png)
+![Application window](docs/app-window.png)
 
-## Возможности
+## Features
 
-- Запись микрофона и звука приложений через AVFoundation и ScreenCaptureKit. Видео не сохраняется.
-- Импорт готовых аудиофайлов.
-- Расшифровка Whisper Small Q5_1 через whisper.cpp.
-- Итоги, решения, выполненные дела и будущие задачи через Qwen3 4B Q4_K_M и llama.cpp.
-- Текстовый поиск, прослушивание фрагментов, отметки задач и экспорт заметок.
-- Полный выход при закрытии окна или нажатии ⌘Q; модели работают последовательно, без постоянного сервера.
+- Record the microphone and system audio with AVFoundation and ScreenCaptureKit. No screen video is saved.
+- Import existing audio recordings.
+- Transcribe speech with Whisper Small Q5_1 through whisper.cpp.
+- Generate summaries, decisions, completed work, and future tasks with Qwen3 4B Q4_K_M through llama.cpp.
+- Search transcripts and notes, play audio fragments, check off tasks, and export notes.
+- Quit completely when closing the window or pressing Command-Q. Inference engines run sequentially without a persistent server.
 
-После подготовки ресурсов обработка работает без интернета, облачных API и подписок. Записи хранятся в `~/Library/Application Support/Aftercall/`. Файлы звонков и веса моделей в репозиторий не включены.
+After the initial resource download, processing works offline without cloud APIs, subscriptions, or API keys. Recordings are stored in `~/Library/Application Support/Aftercall/`. Personal recordings and model weights are not included in this repository.
 
-## Требования
+## Requirements
 
-Mac с Apple Silicon и macOS 14+, Xcode Command Line Tools (`xcode-select --install`), CMake (`brew install cmake`). Готовое приложение занимает около 2,7 ГБ; дополнительно нужно место для сборки и записей. Компактные модели выбраны для M1 с 8 ГБ памяти; скорость зависит от длины разговора и нагрузки.
+- Apple Silicon Mac running macOS 14 or later.
+- Xcode Command Line Tools: `xcode-select --install`.
+- CMake for the C++ inference engines, for example `brew install cmake`.
+- Approximately 2.7 GB for the finished app, plus space for engine sources, build artifacts, and recordings.
 
-## Сборка с нуля
+The compact models were selected for an M1 Mac with 8 GB of memory. Processing speed depends on recording length and available resources.
+
+## Build from source
 
 ```sh
 git clone https://github.com/Pozov/after-the-call.git
 cd after-the-call
+chmod +x build.sh scripts/*.sh
 ./scripts/prepare-resources.sh
 ./build.sh
 open '.build/After The Call.app'
 ```
 
-Подготовка скачивает исходники whisper.cpp `v1.7.6`, llama.cpp `b6000` и две модели, проверяет SHA256 моделей и собирает движки с Metal. Результат — `.build/After The Call.app` с локальной ad-hoc подписью. Подпись Apple Developer и notarization в этот процесс не входят.
+Resource preparation downloads whisper.cpp `v1.7.6`, llama.cpp `b6000`, and both models. It builds the engines with Metal support and verifies model SHA256 checksums. The resulting `.build/After The Call.app` uses an ad-hoc local signature. Apple Developer signing and notarization are not included.
 
-Если полная версия приложения уже установлена, её ресурсы можно использовать без повторного скачивания:
+If a complete copy of the app is already installed, reuse its resources instead of downloading them again:
 
 ```sh
+chmod +x build.sh scripts/*.sh
 ./build.sh --resources-from '/Applications/After The Call.app'
 ```
 
-Готовое приложение можно перенести в «Программы» и закрепить в Dock.
+Move the finished app to Applications and keep its icon in the Dock if desired.
 
-## Использование
+## Usage
 
-1. Подключите наушники и предупредите участников о записи.
-2. Нажмите «Записать звонок». Разрешите микрофон и, для звука собеседников, запись экрана в настройках конфиденциальности macOS. Разрешение захвата экрана используется для аудио, видео не сохраняется.
-3. После разговора нажмите «Завершить запись» и дождитесь обработки.
-4. Выберите звонок в библиотеке и откройте «Итоги», «Задачи» или «Расшифровка».
+1. Connect headphones and inform participants that you are recording.
+2. Click the record button. Allow microphone access and, for other participants' audio, screen recording access in macOS privacy settings. Screen capture permission is used for audio; no video is saved.
+3. End the recording after the call and wait for local processing.
+4. Select the call and open the summary, tasks, or transcript tab.
 
-При выходе во время записи приложение предлагает сохранить звук; при выходе во время обработки — остановить модель. Автозапуска нет.
+When quitting during a recording, the app offers to save audio first. When quitting during inference, it offers to stop processing. The app does not start automatically at login.
 
-## Проверки
+## Tests
 
 ```sh
 ./scripts/test-ui.sh
-# Интеграционный тест с публичным samples/jfk.wav из whisper.cpp:
+# Integration test with the public samples/jfk.wav file from whisper.cpp:
 ./scripts/test-core.sh '.build/After The Call.app' '.cache/whisper.cpp-1.7.6/samples/jfk.wav'
 ```
 
-Проверки окна используют временные библиотеки и искусственный рекордер, не записывая микрофон. Они проверяют видимость элементов, вкладки и сохранение перед выходом. Интеграционный тест проверяет преобразование аудио, распознавание, русские задачи, сохранение, поиск и остановку дочернего процесса. Реальный звонок с системными разрешениями проверяется отдельно на целевом Mac.
+UI tests use temporary libraries and a synthetic recorder without accessing the microphone. They check control visibility, tabs, and recording flush before exit. The integration test checks audio conversion, transcription, Russian task extraction, persistence, search, and child-process cancellation. Real call recording and macOS permission dialogs must be tested separately on the target Mac.
 
-## Устройство проекта
+## Project structure
 
-- `Sources/App.swift` — интерфейс AppKit и жизненный цикл окна.
-- `Sources/Audio.swift` — захват и подготовка аудио.
-- `Sources/Inference.swift` — запуск локальных движков, расшифровка и итоги.
-- `Sources/Library.swift` — библиотека JSON, поиск и состояние обработки.
-- `Tests/` — интеграционные проверки и регрессия интерфейса.
-- `Resources/` — метаданные приложения, иконка и лицензии зависимостей.
+- `Sources/App.swift` — AppKit interface and application lifecycle.
+- `Sources/Audio.swift` — audio capture and preparation.
+- `Sources/Inference.swift` — local engine processes, transcription, and summaries.
+- `Sources/Library.swift` — JSON library, text search, and processing state.
+- `Tests/` — integration and native UI regression tests.
+- `Resources/` — app metadata, icon, and third-party licenses.
 
-## Ограничения
+## Limitations
 
-Первая версия не разделяет говорящих автоматически и не выполняет семантический поиск. Длинные разговоры обрабатываются фрагментами. Модели могут ошибаться в именах, сроках и задачах: важные договорённости следует сверять с записью. Во время записи и подготовки временные файлы занимают больше места, чем готовый сжатый архив.
+This early version does not identify speakers automatically or provide semantic search. Long conversations are processed in chunks. Models can make mistakes with names, deadlines, and action items; verify important agreements against the original recording. Temporary capture and conversion files can be substantially larger than the compressed recording archive.
 
-## Зависимости и лицензии
+## Dependencies and licenses
 
-whisper.cpp и llama.cpp распространяются по MIT; Qwen3 — по Apache 2.0. Тексты лицензий включены в `Resources/Licenses/`. Веса загружаются из репозиториев [Whisper](https://huggingface.co/ggerganov/whisper.cpp) и [Qwen3](https://huggingface.co/Qwen/Qwen3-4B-GGUF). Для собственного кода проекта отдельная лицензия пока не выбрана.
+whisper.cpp and llama.cpp use the MIT license; Qwen3 uses Apache 2.0. Their license texts are included in `Resources/Licenses/`. Models are downloaded from the [Whisper](https://huggingface.co/ggerganov/whisper.cpp) and [Qwen3](https://huggingface.co/Qwen/Qwen3-4B-GGUF) repositories. A separate license for this project's own source code has not been selected.
