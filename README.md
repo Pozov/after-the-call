@@ -5,7 +5,7 @@ A native macOS app for recording calls, transcribing audio, generating summaries
 ## Versions
 
 - **API version (this branch):** Groq transcription and OpenRouter summaries. No model downloads; your own API keys and internet access are required.
-- **Local-model version:** preserved on the [`local-models` branch](https://github.com/Pozov/after-the-call/tree/local-models). Follow that branch’s setup instructions to download and run models on your Mac.
+- **Local-model version:** available in the separate [`after-the-call-local` repository](https://github.com/Pozov/after-the-call-local). Follow that repository’s setup instructions to download and run models on your Mac.
 
 ![Application window](docs/app-window.png)
 
