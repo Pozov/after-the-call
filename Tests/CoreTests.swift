@@ -2,44 +2,27 @@ import Foundation
 import AVFoundation
 
 @main struct CoreTests {
-    static func main() async {
-        do {
-            let directory = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let input = URL(fileURLWithPath: CommandLine.arguments[2])
-            try FileManager.default.copyItem(at: input, to: directory.appendingPathComponent("imported.wav"))
-            try await AudioPreparation.makeWAV(in: directory)
-            try await AudioPreparation.archive(in: directory)
-            let runner = LocalRunner()
-            let segments = try await runner.transcribe(wav: directory.appendingPathComponent("audio.wav"))
-            guard segments.map(\.text).joined().lowercased().contains("country") else {throw LocalFailure(message: "Whisper did not recognize expected speech")}
-            print("PASS: audio conversion, compression and timestamped transcription (\(segments.count) segments)")
-            let result = try await runner.summarize(segments: [Segment(start: 0, text: "Антон: Макет главной страницы уже готов. Мария: Отлично. Тогда я отправлю его заказчику завтра до обеда. Антон: Договорились, запуск переносим на пятницу. Бюджет пока не согласован, нужно уточнить.")]) { print($0) }
-            print("SUMMARY:\n\(result.0)\nTASKS: \(result.1.map(\.text))")
-            let allTasks = result.1.map(\.text).joined(separator: " ").lowercased()
-            guard !result.0.isEmpty, allTasks.contains("отправ"), allTasks.contains("завтра"), !result.1.contains(where: {$0.text.lowercased().contains("макет") && $0.text.lowercased().contains("готов")}) else { throw LocalFailure(message: "Future task extraction did not preserve the expected action and deadline") }
-            print("PASS: Russian summary and task extraction")
-            let encoded = try JSONEncoder().encode(Call(title: "Тест", segments: segments, summary: result.0, tasks: result.1))
-            let decoded = try JSONDecoder().decode(Call.self, from: encoded)
-            guard decoded.searchable.localizedStandardContains("макет") else {throw LocalFailure(message:"Persistence search mismatch")}
-            try await MainActor.run {
-                let root = directory.appendingPathComponent("library-test", isDirectory: true)
-                let first = Library(rootOverride: root)
-                first.calls = [decoded]; first.save()
-                let reloaded = Library(rootOverride: root)
-                reloaded.query = "МАКЕТ"
-                guard reloaded.filtered.count == 1, reloaded.calls.first?.segments.first?.start == decoded.segments.first?.start else {throw LocalFailure(message: "Persistent library search failed")}
-            }
-            print("PASS: atomic library save/reload and Russian case-insensitive search")
-            await runner.waitForExit()
-            print("PASS: inference processes exited")
-            let cancellation = Task {try await runner.transcribe(wav: directory.appendingPathComponent("audio.wav"))}
-            try await Task.sleep(nanoseconds: 150_000_000)
-            cancellation.cancel()
-            runner.terminateAndWait()
-            do { _ = try await cancellation.value; throw LocalFailure(message: "Cancellation unexpectedly succeeded") }
-            catch is CancellationError {print("PASS: cancellation terminates child process")}
-            await runner.waitForExit()
-        } catch { fputs("FAIL: \(error.localizedDescription)\n", stderr); exit(1) }
+    static func main() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 44100)!
+        buffer.frameLength = 44100
+        for i in 0..<44100 { buffer.floatChannelData![0][i] = Float(sin(Double(i) * 440 * 2 * .pi / 44100)) * 0.1 }
+        do { let file = try AVAudioFile(forWriting: directory.appendingPathComponent("imported.wav"), settings: format.settings); try file.write(from: buffer) }
+        try await AudioPreparation.makeWAV(in: directory)
+        let wav = try AVAudioFile(forReading: directory.appendingPathComponent("audio.wav"))
+        precondition(wav.fileFormat.sampleRate == 16000 && wav.fileFormat.channelCount == 1)
+        try await AudioPreparation.archive(in: directory)
+        precondition(FileManager.default.fileExists(atPath: directory.appendingPathComponent("recording.m4a").path))
+        let call = Call(title: "План", segments: [Segment(start: 3, text: "Макет готов")], summary: "Отправить завтра", tasks: [ActionItem(text: "Отправить макет")])
+        await MainActor.run {
+            let root = directory.appendingPathComponent("library")
+            let library = Library(rootOverride: root); library.calls = [call]; library.save()
+            let restored = Library(rootOverride: root); restored.query = "МАКЕТ"
+            precondition(restored.filtered.count == 1 && restored.calls[0].segments[0].start == 3)
+        }
+        print("Audio conversion, archive, persistence and Russian search passed")
     }
 }

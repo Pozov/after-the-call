@@ -32,6 +32,14 @@ import AppKit
                 guard controller.bodyScroll.isHidden == (tab==1),controller.tasksScroll.isHidden == (tab != 1) else {exit(1)}
             }
             print("PASS: call details and all three tabs")
+            let settings = APISettingsPanel(groqKey: "", routerKey: "")
+            let alert = NSAlert(); alert.messageText = "Обработка через API"; alert.accessoryView = settings
+            alert.layout(); alert.window.contentView!.layoutSubtreeIfNeeded()
+            for field in [settings.groq, settings.router] {
+                let frame = field.convert(field.bounds, to: settings)
+                guard frame.width > 400, frame.height > 15, settings.bounds.contains(frame) else { fatalError("Settings field clipped") }
+            }
+            print("PASS: both API key fields fit Settings")
             app.terminate(nil)
         }
         withExtendedLifetime(controller) {app.run()}

@@ -14,15 +14,15 @@ import UniformTypeIdentifiers
         if library.busy {
             let alert = NSAlert()
             alert.messageText = library.recording ? "Сохранить запись и выйти?" : "Остановить обработку и выйти?"
-            alert.informativeText = "Запись и готовые результаты сохранятся на Mac. Локальные модели завершат работу."
+            alert.informativeText = "Запись и готовые результаты сохранятся на Mac. Текущие API-запросы будут отменены."
             alert.addButton(withTitle: library.recording ? "Сохранить и выйти" : "Остановить и выйти")
             alert.addButton(withTitle: "Продолжить работу")
             guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
         }
         library.stopPlayback()
-        if !library.recording { library.cancel(); library.runner.terminateAndWait(); return .terminateNow }
+        if !library.recording { library.cancel(); return .terminateNow }
         quitting = true
-        Task { await library.stop(process: false); library.runner.terminateAndWait(); readyToQuit = true; sender.terminate(nil) }
+        Task { await library.stop(process: false); readyToQuit = true; sender.terminate(nil) }
         return .terminateCancel
     }
 }
@@ -139,7 +139,7 @@ import UniformTypeIdentifiers
         table.dataSource = self; table.delegate = self; table.backgroundColor = .clear
         table.selectionHighlightStyle = .regular; table.allowsEmptySelection = true
         scroll.documentView = table; place(scroll,in:sidebar)
-        let footer = label("Только на этом Mac",size:11); footer.textColor = .secondaryLabelColor
+        let footer = label("Аудио хранится на этом Mac",size:11); footer.textColor = .secondaryLabelColor
         place(footer,in:sidebar)
         NSLayoutConstraint.activate([heading.topAnchor.constraint(equalTo:sidebar.topAnchor,constant:24),heading.leadingAnchor.constraint(equalTo:sidebar.leadingAnchor,constant:18),heading.trailingAnchor.constraint(equalTo:sidebar.trailingAnchor,constant:-18),search.topAnchor.constraint(equalTo:heading.bottomAnchor,constant:16),search.leadingAnchor.constraint(equalTo:sidebar.leadingAnchor,constant:14),search.trailingAnchor.constraint(equalTo:sidebar.trailingAnchor,constant:-14),search.heightAnchor.constraint(equalToConstant:28),scroll.topAnchor.constraint(equalTo:search.bottomAnchor,constant:12),scroll.leadingAnchor.constraint(equalTo:sidebar.leadingAnchor),scroll.trailingAnchor.constraint(equalTo:sidebar.trailingAnchor),scroll.bottomAnchor.constraint(equalTo:footer.topAnchor,constant:-12),footer.bottomAnchor.constraint(equalTo:sidebar.bottomAnchor,constant:-18),footer.leadingAnchor.constraint(equalTo:sidebar.leadingAnchor,constant:18)])
 
@@ -150,7 +150,8 @@ import UniformTypeIdentifiers
         recordButton.font = .systemFont(ofSize:14,weight:.semibold)
         recordButton.keyEquivalent = "r"; recordButton.keyEquivalentModifierMask = [.command,.shift]
         let exit = CommandButton("Выйти") { NSApp.terminate(nil) }
-        let actions = NSStackView(views:[recordButton,importButton,exit]); actions.orientation = .horizontal; actions.spacing = 12
+        let settings = CommandButton("Настройки", action: { [weak self] in self?.showSettings() })
+        let actions = NSStackView(views:[recordButton,importButton,settings,exit]); actions.orientation = .horizontal; actions.spacing = 12
         place(actions,in:content)
         systemToggle.state = .on; systemToggle.target = self; systemToggle.action = #selector(toggleSystem)
         place(systemToggle,in:content)
@@ -197,7 +198,7 @@ import UniformTypeIdentifiers
     private func buildWelcome(below line:NSView) {
         welcome.orientation = .vertical; welcome.alignment = .leading; welcome.spacing = 18
         let title = label("Разговор закончится.\nДоговорённости останутся.",size:28,bold:true)
-        let description = label("Запишите звонок — получите текст, краткие итоги и задачи. Всё обрабатывается на вашем Mac.",size:14)
+        let description = label("Запишите звонок — получите текст, краткие итоги и задачи. Аудио распознаётся через Groq, итоги составляет OpenRouter. Добавьте API-ключи в настройках.",size:14)
         description.textColor = .secondaryLabelColor
         let help = label("1. Подключите наушники.\n2. Нажмите «Записать звонок» вверху.\n3. Разрешите микрофон и системный звук.\n4. После звонка нажмите «Завершить запись».",size:13)
         help.textColor = .secondaryLabelColor
@@ -213,7 +214,7 @@ import UniformTypeIdentifiers
         systemToggle.state = library.includeSystem ? .on : .off
         cancelButton.isHidden = !library.busy || library.recording
         cancelButton.isEnabled = !library.phase.contains("доступ")
-        phaseLabel.stringValue = library.recording ? "Идёт запись. Предупредите участников о записи." : (library.busy ? library.phase : "Готов к записи · обработка только на этом Mac")
+        phaseLabel.stringValue = library.recording ? "Идёт запись. Предупредите участников о записи." : (library.busy ? library.phase : "Готов к записи · Groq + OpenRouter")
         if library.busy && !library.recording {progress.startAnimation(nil)} else {progress.stopAnimation(nil)}
         let filtered = library.filtered
         let signature = filtered.map {"\($0.id):\($0.title):\($0.status)"}.joined() + library.query
@@ -328,7 +329,7 @@ import UniformTypeIdentifiers
     }
     func installMenu() {
         let menu=NSMenu();let appItem=NSMenuItem();menu.addItem(appItem)
-        let appMenu=NSMenu();appMenu.addItem(withTitle:"Выйти из After The Call",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q");appItem.submenu=appMenu
+        let appMenu=NSMenu(); let settingsItem = appMenu.addItem(withTitle:"Настройки…", action:#selector(showSettings), keyEquivalent:","); settingsItem.target=self; appMenu.addItem(.separator());appMenu.addItem(withTitle:"Выйти из After The Call",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q");appItem.submenu=appMenu
         let fileItem=NSMenuItem();menu.addItem(fileItem);let fileMenu=NSMenu(title:"Файл")
         let record=fileMenu.addItem(withTitle:"Записать звонок",action:#selector(record),keyEquivalent:"r");record.keyEquivalentModifierMask=[.command,.shift];record.target=self
         let imported=fileMenu.addItem(withTitle:"Импорт аудио…",action:#selector(importAudio),keyEquivalent:"o");imported.target=self;fileItem.submenu=fileMenu

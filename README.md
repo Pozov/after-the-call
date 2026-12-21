@@ -1,83 +1,82 @@
 # After The Call
 
-A local-first macOS app for recording calls, transcribing audio, generating summaries, extracting action items, and searching past conversations. The native interface is in Russian.
+A native macOS app for recording calls, transcribing audio, generating summaries and action items, and searching past conversations. The interface is in Russian.
+
+## Versions
+
+- **API version (this branch):** Groq transcription and OpenRouter summaries. No model downloads; your own API keys and internet access are required.
+- **Local-model version:** preserved on the [`local-models` branch](https://github.com/Pozov/after-the-call/tree/local-models). Follow that branch’s setup instructions to download and run models on your Mac.
 
 ![Application window](docs/app-window.png)
 
 ## Features
 
-- Record the microphone and system audio with AVFoundation and ScreenCaptureKit. No screen video is saved.
+- Record microphone and system audio with AVFoundation and ScreenCaptureKit. No screen video is saved.
 - Import existing audio recordings.
-- Transcribe speech with Whisper Small Q5_1 through whisper.cpp.
-- Generate summaries, decisions, completed work, and future tasks with Qwen3 4B Q4_K_M through llama.cpp.
-- Search transcripts and notes, play audio fragments, check off tasks, and export notes.
-- Quit completely when closing the window or pressing Command-Q. Inference engines run sequentially without a persistent server.
+- Transcribe audio with Groq's `whisper-large-v3-turbo` API.
+- Generate summaries, decisions, completed work and future tasks through OpenRouter's `openrouter/free` router, with a zero-price provider limit and no paid fallback.
+- Search transcripts and notes, play audio fragments, check off tasks and export notes.
+- Quit completely with the window's close button or Command-Q; no background inference server.
 
-After the initial resource download, processing works offline without cloud APIs, subscriptions, or API keys. Recordings are stored in `~/Library/Application Support/Aftercall/`. Personal recordings and model weights are not included in this repository.
+## Setup
 
-## Requirements
+Requires an Apple Silicon Mac with macOS 14 or later and an internet connection for processing. No local models, inference engines or model downloads are required.
 
-- Apple Silicon Mac running macOS 14 or later.
-- Xcode Command Line Tools: `xcode-select --install`.
-- CMake for the C++ inference engines, for example `brew install cmake`.
-- Approximately 2.7 GB for the finished app, plus space for engine sources, build artifacts, and recordings.
+1. Create your own [Groq API key](https://console.groq.com/keys) and [OpenRouter API key](https://openrouter.ai/settings/keys).
+2. Open Settings in the app, enter both keys and save. Keys are stored in macOS Keychain, never in the repository. Clear a field and save to remove its key.
+3. Use Groq's Free plan without enabling paid billing. The app cannot detect your Groq billing plan or enforce a free plan on a paid account.
 
-The compact models were selected for an M1 Mac with 8 GB of memory. Processing speed depends on recording length and available resources.
+Free services have quotas and availability limits. Groq currently documents 30 minutes of Whisper audio per hour and two hours per day on the Free plan; check your account's actual limits. OpenRouter free model availability and quotas can change. If a limit is reached, wait and retry processing. Completed transcription chunks are saved so they do not have to be uploaded again. Free access is not unlimited or guaranteed.
+
+See the [Groq limits](https://console.groq.com/docs/rate-limits) and [OpenRouter free router documentation](https://openrouter.ai/docs/guides/routing/routers/free-router).
+
+## Privacy and storage
+
+Processing sends audio to Groq and transcript text to OpenRouter and its selected provider. Their data policies apply. Recordings, transcripts and notes are also stored on your Mac in `~/Library/Application Support/Aftercall/`. Recording and importing audio does not require an API key; processing does. Previously saved calls are not automatically reprocessed. Personal recordings and credentials are excluded from this repository.
 
 ## Build from source
+
+Install Xcode Command Line Tools with `xcode-select --install`, then:
 
 ```sh
 git clone https://github.com/Pozov/after-the-call.git
 cd after-the-call
-chmod +x build.sh scripts/*.sh
-./scripts/prepare-resources.sh
 ./build.sh
 open '.build/After The Call.app'
 ```
 
-Resource preparation downloads whisper.cpp `v1.7.6`, llama.cpp `b6000`, and both models. It builds the engines with Metal support and verifies model SHA256 checksums. The resulting `.build/After The Call.app` uses an ad-hoc local signature. Apple Developer signing and notarization are not included.
-
-If a complete copy of the app is already installed, reuse its resources instead of downloading them again:
-
-```sh
-chmod +x build.sh scripts/*.sh
-./build.sh --resources-from '/Applications/After The Call.app'
-```
-
-Move the finished app to Applications and keep its icon in the Dock if desired.
+The build uses Apple's frameworks and an ad-hoc local signature. Apple Developer signing and notarization are not included. Move the app to Applications and keep its icon in the Dock if desired. Build artifacts and recordings require additional disk space; there are no gigabytes of model weights.
 
 ## Usage
 
-1. Connect headphones and inform participants that you are recording.
-2. Click the record button. Allow microphone access and, for other participants' audio, screen recording access in macOS privacy settings. Screen capture permission is used for audio; no video is saved.
-3. End the recording after the call and wait for local processing.
-4. Select the call and open the summary, tasks, or transcript tab.
+1. Open Settings and save your two API keys.
+2. Connect headphones and inform participants that you are recording.
+3. Click Record. Allow microphone access and screen recording access for other participants' audio. The latter permission captures system audio; no video is saved.
+4. Stop the recording and wait for processing, or import an audio file.
+5. Select the call and open its summary, tasks or transcript tab. If processing fails, the audio remains saved; retry later.
 
-When quitting during a recording, the app offers to save audio first. When quitting during inference, it offers to stop processing. The app does not start automatically at login.
+When quitting during a recording, the app offers to save audio first. When quitting during processing, it offers to cancel API requests. The app does not start automatically at login.
 
 ## Tests
 
 ```sh
+./scripts/test-api.sh
+./scripts/test-core.sh
 ./scripts/test-ui.sh
-# Integration test with the public samples/jfk.wav file from whisper.cpp:
-./scripts/test-core.sh '.build/After The Call.app' '.cache/whisper.cpp-1.7.6/samples/jfk.wav'
 ```
 
-UI tests use temporary libraries and a synthetic recorder without accessing the microphone. They check control visibility, tabs, and recording flush before exit. The integration test checks audio conversion, transcription, Russian task extraction, persistence, search, and child-process cancellation. Real call recording and macOS permission dialogs must be tested separately on the target Mac.
+API tests use mocked responses and no credentials. Core tests check synthetic audio conversion, archiving, persistence and Russian search. UI tests check control visibility, tabs and recording flush before exit using a synthetic recorder. Real API availability, call recording and macOS permission dialogs must be tested separately on the target Mac.
 
 ## Project structure
 
 - `Sources/App.swift` — AppKit interface and application lifecycle.
 - `Sources/Audio.swift` — audio capture and preparation.
-- `Sources/Inference.swift` — local engine processes, transcription, and summaries.
-- `Sources/Library.swift` — JSON library, text search, and processing state.
-- `Tests/` — integration and native UI regression tests.
-- `Resources/` — app metadata, icon, and third-party licenses.
+- `Sources/Groq.swift` — transcription, audio chunking and resumable processing.
+- `Sources/OpenRouter.swift` — free summary requests and Keychain settings.
+- `Sources/Inference.swift` — summary parsing and action item extraction.
+- `Sources/Library.swift` — JSON library, text search and processing state.
+- `Tests/` — API, audio and native UI tests.
 
 ## Limitations
 
-This early version does not identify speakers automatically or provide semantic search. Long conversations are processed in chunks. Models can make mistakes with names, deadlines, and action items; verify important agreements against the original recording. Temporary capture and conversion files can be substantially larger than the compressed recording archive.
-
-## Dependencies and licenses
-
-whisper.cpp and llama.cpp use the MIT license; Qwen3 uses Apache 2.0. Their license texts are included in `Resources/Licenses/`. Models are downloaded from the [Whisper](https://huggingface.co/ggerganov/whisper.cpp) and [Qwen3](https://huggingface.co/Qwen/Qwen3-4B-GGUF) repositories. A separate license for this project's own source code has not been selected.
+This early version does not identify speakers automatically or provide semantic search. Long conversations are processed in chunks; words at chunk boundaries can be missed. Models can make mistakes with names, deadlines and action items. Verify important agreements against the recording. Temporary capture and conversion files can be substantially larger than the compressed audio archive. A separate license for this project's own source code has not been selected.

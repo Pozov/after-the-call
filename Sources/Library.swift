@@ -44,7 +44,7 @@ struct LocalFailure: LocalizedError {
     var player: AVAudioPlayer?
     let playbackEnd = PlaybackEnd()
     var recorder: RecordingSession?
-    var runner = LocalRunner()
+    var runner = CloudRunner()
     var job: Task<Void, Never>?
     let root: URL
     init(rootOverride: URL? = nil) {
@@ -105,6 +105,8 @@ struct LocalFailure: LocalizedError {
         busy = true; stopPlayback()
         job = Task {
             do {
+                if try APIKeys.openRouter.read().isEmpty { throw LocalFailure(message: "Добавьте API-ключ OpenRouter в Настройках. Аудио сохранено на Mac.") }
+                if call.segments.isEmpty, try APIKeys.groq.read().isEmpty { throw LocalFailure(message: "Добавьте API-ключ Groq в Настройках. Аудио сохранено на Mac.") }
                 let directory = folder(call)
                 var segments = call.segments
                 if segments.isEmpty {
@@ -120,9 +122,12 @@ struct LocalFailure: LocalizedError {
                     }
                     phase = "Сжимаю запись для хранения…"
                     try await AudioPreparation.archive(in: directory)
-                    phase = "Распознаю речь на Mac…"
-                    segments = try await runner.transcribe(wav: wav)
+                    phase = "Распознаю речь через Groq…"
+                    segments = try await runner.transcribe(wav: wav) { [self] message in
+                        Task { @MainActor in self.phase = message }
+                    }
                     update(id) { $0.segments = segments; $0.status = "Текст сохранён" }
+                    try? FileManager.default.removeItem(at: directory.appendingPathComponent("groq-transcript.json"))
                     if FileManager.default.fileExists(atPath: directory.appendingPathComponent("recording.m4a").path) {
                         try? FileManager.default.removeItem(at: wav)
                     }
@@ -140,7 +145,7 @@ struct LocalFailure: LocalizedError {
             busy = false; phase = ""
         }
     }
-    func cancel() { job?.cancel(); runner.cancel() }
+    func cancel() { job?.cancel() }
     func stopPlayback() { player?.stop(); player = nil; playing = false }
     func play(_ call: Call, at time: Double = 0) {
         stopPlayback()
@@ -170,7 +175,6 @@ struct LocalFailure: LocalizedError {
         cancel(); stopPlayback(); timer?.invalidate()
         await job?.value
         if recording { await stop(process: false) }
-        await runner.waitForExit()
     }
 }
 
